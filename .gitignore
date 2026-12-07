@@ -1,0 +1,6 @@
+cagemcp
+evil-mcp
+*.jsonl
+*.html
+*.sb
+.DS_Store
