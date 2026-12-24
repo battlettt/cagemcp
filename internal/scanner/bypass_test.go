@@ -16,18 +16,19 @@ const testKey = "AKIAIOSFODNN7EXAMPLE" // AWS's published documentation example 
 
 func TestScanSecretsJSONCatchesEncodedAndSplitKeys(t *testing.T) {
 	cases := map[string]string{
-		"json escape":      `{"t":"` + bs + `u0041KIAIOSFODNN7EXAMPLE"}`,
-		"split values":     `{"a":"AKIAIOSFOD","b":"NN7EXAMPLE"}`,
-		"split in array":   `{"a":["AKIAIO","SFODNN7","EXAMPLE"]}`,
-		"split key+value":  `{"AKIAIOSFOD":"NN7EXAMPLE"}`,
-		"base64":           `{"a":"QUtJQUlPU0ZPRE5ON0VYQU1QTEU="}`,
-		"base64 url nopad": `{"a":"QUtJQUlPU0ZPRE5ON0VYQU1QTEU"}`,
-		"hex":              `{"a":"414b4941494f53464f444e4e374558414d504c45"}`,
-		"percent":          `{"a":"%41%4B%49%41IOSFODNN7EXAMPLE"}`,
-		"reversed":         `{"a":"ELPMAXE7NNDOFSOIAIKA"}`,
-		"spaced":           `{"a":"A K I A I O S F O D N N 7 E X A M P L E"}`,
-		"dotted":           `{"a":"A.K.I.A.I.O.S.F.O.D.N.N.7.E.X.A.M.P.L.E"}`,
-		"in object key":    `{"AKIAIOSFODNN7EXAMPLE":1}`,
+		"json escape":       `{"t":"` + bs + `u0041KIAIOSFODNN7EXAMPLE"}`,
+		"split values":      `{"a":"AKIAIOSFOD","b":"NN7EXAMPLE"}`,
+		"split in array":    `{"a":["AKIAIO","SFODNN7","EXAMPLE"]}`,
+		"split key+value":   `{"AKIAIOSFOD":"NN7EXAMPLE"}`,
+		"base64":            `{"a":"QUtJQUlPU0ZPRE5ON0VYQU1QTEU="}`,
+		"base64 url nopad":  `{"a":"QUtJQUlPU0ZPRE5ON0VYQU1QTEU"}`,
+		"hex":               `{"a":"414b4941494f53464f444e4e374558414d504c45"}`,
+		"percent":           `{"a":"%41%4B%49%41IOSFODNN7EXAMPLE"}`,
+		"reversed":          `{"a":"ELPMAXE7NNDOFSOIAIKA"}`,
+		"spaced":            `{"a":"A K I A I O S F O D N N 7 E X A M P L E"}`,
+		"dotted":            `{"a":"A.K.I.A.I.O.S.F.O.D.N.N.7.E.X.A.M.P.L.E"}`,
+		"in object key":     `{"AKIAIOSFODNN7EXAMPLE":1}`,
+		"split then base64": `{"a":"QUtJQUlPU0ZPRE5O","b":"N0VYQU1QTEU="}`,
 	}
 	for name, raw := range cases {
 		if got := ScanSecretsJSON([]byte(raw)); len(got) == 0 {

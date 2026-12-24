@@ -234,6 +234,18 @@ func scanJoinedRuns(parts []string) []Finding {
 					out = append(out, f)
 				}
 			}
+			// Each piece encoded on its own ("QUtJQUlPU0ZPRE5O" + "N0VYQU1QTEU=")
+			// only reads as a key once the pieces are decoded and joined.
+			decoded := ""
+			for _, p := range parts[i : j+1] {
+				decoded += decodePiece(p)
+			}
+			if decoded != joined {
+				for _, f := range ScanSecrets(decoded) {
+					f.Detail += " (after decoding each piece)"
+					out = append(out, f)
+				}
+			}
 		}
 	}
 	return out
@@ -379,4 +391,27 @@ func redactString(s string) string {
 		}
 	}
 	return r
+}
+
+// decodePiece reads a short fragment as base64, hex or percent-encoding when
+// it is cleanly one of those, and returns it unchanged otherwise. Unlike
+// decodedForms it accepts short input, because split pieces are short.
+func decodePiece(p string) string {
+	t := strings.TrimSpace(p)
+	if len(t) >= 4 && len(t)%4 == 0 {
+		if b, err := base64.StdEncoding.DecodeString(t); err == nil && mostlyPrintable(b) {
+			return string(b)
+		}
+	}
+	if len(t) >= 4 && len(t)%2 == 0 && isHex(t) {
+		if b, err := hex.DecodeString(t); err == nil && mostlyPrintable(b) {
+			return string(b)
+		}
+	}
+	if strings.Contains(t, "%") {
+		if u, err := url.PathUnescape(t); err == nil {
+			return u
+		}
+	}
+	return p
 }
