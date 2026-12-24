@@ -155,13 +155,13 @@ func cmdWrap(args []string) int {
 }
 
 type auditReport struct {
-	Command       string            `json:"command"`
-	Sandbox       string            `json:"sandbox"`
-	ToolsTotal    int               `json:"tools_total"`
-	ToolsFlagged  int               `json:"tools_flagged"`
-	RugPullFound  bool              `json:"rug_pull_found"`
-	Verdict       string            `json:"verdict"`
-	Findings      []scanner.Finding `json:"findings"`
+	Command      string            `json:"command"`
+	Sandbox      string            `json:"sandbox"`
+	ToolsTotal   int               `json:"tools_total"`
+	ToolsFlagged int               `json:"tools_flagged"`
+	RugPullFound bool              `json:"rug_pull_found"`
+	Verdict      string            `json:"verdict"`
+	Findings     []scanner.Finding `json:"findings"`
 }
 
 func cmdAudit(args []string) int {

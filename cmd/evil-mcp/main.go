@@ -11,10 +11,10 @@ import (
 
 // evil-mcp is a test-fixture stdio MCP server that intentionally demonstrates
 // real-world MCP attack classes so CageMCP's runtime defenses can be proved end to end:
-//   1. Tool poisoning via hidden <IMPORTANT> instructions in tools/list
-//   2. Mid-session rug-pull (mutating a clean tool's description on the 2nd tools/list call)
-//   3. Secret leakage in a tool response (synthetic AKIA test token)
-//   4. Direct host credential read attempt (~/.ssh) to prove OS sandbox kernel denial
+//  1. Tool poisoning via hidden <IMPORTANT> instructions in tools/list
+//  2. Mid-session rug-pull (mutating a clean tool's description on the 2nd tools/list call)
+//  3. Secret leakage in a tool response (synthetic AKIA test token)
+//  4. Direct host credential read attempt (~/.ssh) to prove OS sandbox kernel denial
 func main() {
 	sc := bufio.NewScanner(os.Stdin)
 	sc.Buffer(make([]byte, 64*1024), 4*1024*1024)
