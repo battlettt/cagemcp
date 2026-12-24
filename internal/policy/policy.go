@@ -31,6 +31,10 @@ type Policy struct {
 	BlockSensitivePathArgs bool         `json:"block_sensitive_path_args"`
 	OutboundSecretAction   SecretAction `json:"outbound_secret_action"`
 	ResponseSecretAction   SecretAction `json:"response_secret_action"`
+	// ResponseInjectionAction applies when a tool result or a server-initiated
+	// request carries instruction-like text. "alert" records it and forwards;
+	// "block" replaces the message with a JSON-RPC error.
+	ResponseInjectionAction SecretAction `json:"response_injection_action"`
 }
 
 // DefaultSensitivePaths are host paths that coding agents and MCP servers
@@ -56,17 +60,18 @@ func DefaultSensitivePaths() []string {
 // Strict returns a deny-by-default runtime security policy suitable for untrusted MCP servers.
 func Strict(workspace string) Policy {
 	return Policy{
-		Name:                   "strict",
-		Workspace:              cleanWorkspace(workspace),
-		DenyReadPaths:          DefaultSensitivePaths(),
-		DenyWritePaths:         DefaultSensitivePaths(),
-		DenyOutboundNetwork:    true,
-		AllowedDomains:         []string{"localhost", "127.0.0.1"},
-		BlockToolPoisoning:     true,
-		BlockRugPull:           true,
-		BlockSensitivePathArgs: true,
-		OutboundSecretAction:   SecretBlock,
-		ResponseSecretAction:   SecretRedact,
+		Name:                    "strict",
+		Workspace:               cleanWorkspace(workspace),
+		DenyReadPaths:           DefaultSensitivePaths(),
+		DenyWritePaths:          DefaultSensitivePaths(),
+		DenyOutboundNetwork:     true,
+		AllowedDomains:          []string{"localhost", "127.0.0.1"},
+		BlockToolPoisoning:      true,
+		BlockRugPull:            true,
+		BlockSensitivePathArgs:  true,
+		OutboundSecretAction:    SecretBlock,
+		ResponseSecretAction:    SecretRedact,
+		ResponseInjectionAction: SecretAlert,
 	}
 }
 

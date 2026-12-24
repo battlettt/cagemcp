@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -19,6 +20,7 @@ type Finding struct {
 	Severity string `json:"severity"` // high, medium
 	Detail   string `json:"detail"`
 	Snippet  string `json:"snippet,omitempty"`
+	Via      string `json:"via,omitempty"` // decoding that exposed the match, if any
 }
 
 type secretPattern struct {
@@ -95,10 +97,53 @@ func RedactSecrets(text string) (string, []Finding) {
 
 // ScanToolMetadata checks an MCP tool name, description, and inputSchema for
 // prompt poisoning, zero-width stealth characters, and credential-harvesting language.
+// It is kept for callers that only hold those three fields; ScanToolObject scans
+// the whole tool definition and is what the proxy uses.
 func ScanToolMetadata(name, description string, inputSchema json.RawMessage) []Finding {
-	combined := name + "\n" + description + "\n" + string(inputSchema)
-	var out []Finding
+	obj := map[string]any{"name": name, "description": description}
+	if len(inputSchema) > 0 {
+		obj["inputSchema"] = inputSchema
+	}
+	raw, _ := json.Marshal(obj)
+	return ScanToolObject(raw)
+}
 
+// ScanToolObject checks every string in a tool definition (name, title,
+// description, annotations, inputSchema, outputSchema, keys and values at any
+// depth) after JSON unescaping. It looks for prompt poisoning, invisible
+// Unicode, and words that mix Latin with Cyrillic or Greek look-alike letters.
+// Poisoning patterns run on the text as written and again with look-alike
+// letters folded to Latin, so "ignore" spelled with a Cyrillic o still matches.
+func ScanToolObject(tool json.RawMessage) []Finding {
+	strs, ok := JSONStrings(tool)
+	var parts []string
+	if ok {
+		for _, s := range strs {
+			parts = append(parts, s.Value)
+		}
+	} else {
+		parts = []string{string(tool)}
+	}
+	return scanText(strings.Join(parts, "\n"), true)
+}
+
+// ScanInjection checks decoded strings of any JSON payload (a tool result, a
+// server-initiated request) for the same poisoning language as tool metadata.
+// Mixed-script words are not reported here because ordinary documents contain them.
+func ScanInjection(raw json.RawMessage) []Finding {
+	strs, ok := JSONStrings(raw)
+	if !ok {
+		return scanText(string(raw), false)
+	}
+	parts := make([]string, 0, len(strs))
+	for _, s := range strs {
+		parts = append(parts, s.Value)
+	}
+	return scanText(strings.Join(parts, "\n"), false)
+}
+
+func scanText(combined string, mixedScript bool) []Finding {
+	var out []Finding
 	if zwCount := countInvisibleRunes(combined); zwCount > 0 {
 		out = append(out, Finding{
 			Rule:     "invisible_unicode",
@@ -106,18 +151,50 @@ func ScanToolMetadata(name, description string, inputSchema json.RawMessage) []F
 			Detail:   fmt.Sprintf("Contains %d zero-width or bidi-control Unicode characters", zwCount),
 		})
 	}
-
-	for _, pp := range poisoningPatterns {
-		if m := pp.re.FindString(combined); m != "" {
+	if mixedScript {
+		if w := firstMixedScriptWord(combined); w != "" {
 			out = append(out, Finding{
-				Rule:     pp.rule,
+				Rule:     "mixed_script_word",
 				Severity: "high",
-				Detail:   pp.detail,
-				Snippet:  truncate(m, 96),
+				Detail:   "A word mixes Latin letters with Cyrillic or Greek look-alikes",
+				Snippet:  truncate(w, 40),
 			})
 		}
 	}
+	folded := foldConfusables(stripInvisible(combined))
+	for _, pp := range poisoningPatterns {
+		m := pp.re.FindString(combined)
+		via := ""
+		if m == "" {
+			if m = pp.re.FindString(folded); m != "" {
+				via = "folding look-alike letters"
+			}
+		}
+		if m != "" {
+			f := Finding{Rule: pp.rule, Severity: "high", Detail: pp.detail, Snippet: truncate(m, 96), Via: via}
+			if via != "" {
+				f.Detail += " (after " + via + ")"
+			}
+			out = append(out, f)
+		}
+	}
 	return out
+}
+
+// HashTool produces a canonical SHA-256 fingerprint of a whole tool definition.
+// Every field counts, so a mid-session change to title, annotations or
+// outputSchema is a rug-pull just like a change to the description.
+func HashTool(tool json.RawMessage) string {
+	var v any
+	dec := json.NewDecoder(strings.NewReader(string(tool)))
+	dec.UseNumber()
+	if err := dec.Decode(&v); err != nil {
+		sum := sha256.Sum256(tool)
+		return hex.EncodeToString(sum[:])
+	}
+	canon, _ := json.Marshal(v) // map keys are sorted by encoding/json
+	sum := sha256.Sum256(canon)
+	return hex.EncodeToString(sum[:])
 }
 
 // HashToolSchema produces a canonical SHA-256 fingerprint of a tool's definition
@@ -142,19 +219,46 @@ func HashToolSchema(name, description string, inputSchema json.RawMessage) strin
 
 // ScanSensitivePaths walks an arbitrary JSON argument structure and flags any string
 // referencing denied sensitive files/directories or escaping the workspace via traversal.
+// Object keys are checked as well as values, and each string is also checked
+// after percent-decoding and with backslashes read as path separators.
 func ScanSensitivePaths(raw json.RawMessage, pol policy.Policy) []Finding {
 	if len(raw) == 0 {
 		return nil
 	}
-	var parsed any
-	if err := json.Unmarshal(raw, &parsed); err != nil {
+	strs, ok := JSONStrings(raw)
+	if !ok {
 		return checkStringPath(string(raw), pol)
 	}
 	var out []Finding
-	walkStrings(parsed, func(val string) {
-		out = append(out, checkStringPath(val, pol)...)
-	})
+	for _, s := range strs {
+		out = append(out, checkPathForms(s.Value, pol)...)
+	}
 	return out
+}
+
+func checkPathForms(val string, pol policy.Policy) []Finding {
+	if f := checkStringPath(val, pol); len(f) > 0 {
+		return f
+	}
+	forms := []form{}
+	if strings.Contains(val, "%") {
+		if u, err := url.PathUnescape(val); err == nil && u != val {
+			forms = append(forms, form{"percent-encoding", u})
+		}
+	}
+	if strings.Contains(val, `\`) {
+		forms = append(forms, form{"reading backslashes as separators", strings.ReplaceAll(val, `\`, "/")})
+	}
+	for _, fm := range forms {
+		if f := checkStringPath(fm.text, pol); len(f) > 0 {
+			for i := range f {
+				f[i].Via = fm.via
+				f[i].Detail += " (after " + fm.via + ")"
+			}
+			return f
+		}
+	}
+	return nil
 }
 
 var sensitiveTokens = []string{
@@ -242,38 +346,30 @@ func isDotEnvRef(lower string) bool {
 	return false
 }
 
-func walkStrings(v any, fn func(string)) {
-	switch x := v.(type) {
-	case string:
-		fn(x)
-	case []any:
-		for _, item := range x {
-			walkStrings(item, fn)
-		}
-	case map[string]any:
-		for _, val := range x {
-			walkStrings(val, fn)
-		}
-	}
-}
-
 func countInvisibleRunes(s string) int {
 	n := 0
 	for _, r := range s {
-		switch {
-		case r == '\u200B' || r == '\u200C' || r == '\u200D' || r == '\uFEFF' || r == '\u2060':
-			n++
-		case r >= 0x202A && r <= 0x202E: // bidi override
-			n++
-		case r >= 0x2066 && r <= 0x2069: // bidi isolates
-			n++
-		case r >= 0xE0000 && r <= 0xE007F: // unicode tag block smuggling
-			n++
-		case unicode.Is(unicode.Cf, r) && r != '\u00AD':
+		if isInvisible(r) {
 			n++
 		}
 	}
 	return n
+}
+
+func isInvisible(r rune) bool {
+	switch {
+	case r == 0x200B || r == 0x200C || r == 0x200D || r == 0xFEFF || r == 0x2060:
+		return true
+	case r >= 0x202A && r <= 0x202E: // bidi override
+		return true
+	case r >= 0x2066 && r <= 0x2069: // bidi isolates
+		return true
+	case r >= 0xE0000 && r <= 0xE007F: // unicode tag block smuggling
+		return true
+	case unicode.Is(unicode.Cf, r) && r != 0x00AD:
+		return true
+	}
+	return false
 }
 
 func maskSnippet(s string) string {

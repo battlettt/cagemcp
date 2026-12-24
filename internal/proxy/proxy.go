@@ -40,17 +40,6 @@ type toolCallParams struct {
 	Arguments json.RawMessage `json:"arguments"`
 }
 
-type toolsListResult struct {
-	Tools      []toolDef `json:"tools"`
-	NextCursor string    `json:"nextCursor,omitempty"`
-}
-
-type toolDef struct {
-	Name        string          `json:"name"`
-	Description string          `json:"description,omitempty"`
-	InputSchema json.RawMessage `json:"inputSchema,omitempty"`
-}
-
 // Firewall inspects bidirectional MCP JSON-RPC 2.0 stdio streams.
 type Firewall struct {
 	Policy   policy.Policy
@@ -154,6 +143,17 @@ func (f *Firewall) Run(clientIn io.Reader, clientOut io.Writer, serverIn io.Writ
 	return nil
 }
 
+// argumentMethods are client requests whose params name something for the
+// server to fetch or act on. Their arguments get the path and secret checks,
+// not only tools/call: resources/read with a file:// URI reaches the disk too.
+var argumentMethods = map[string]bool{
+	"tools/call":          true,
+	"resources/read":      true,
+	"resources/subscribe": true,
+	"prompts/get":         true,
+	"completion/complete": true,
+}
+
 // InspectClientMessage evaluates one JSON-RPC message going from client -> server.
 // Returns (forwardToServer, syntheticResponseToClient).
 func (f *Firewall) InspectClientMessage(raw []byte) ([]byte, []byte) {
@@ -167,13 +167,19 @@ func (f *Firewall) InspectClientMessage(raw []byte) ([]byte, []byte) {
 		return raw, nil
 	}
 
+	// 0. Keys that collide under Go's case-insensitive field matching let the
+	// proxy read one value while the server reads another. Refuse them.
+	if amb := scanner.AmbiguousKeys(raw); len(amb) > 0 {
+		return nil, f.blockClientCall(msg, toolNameOf(msg), "Blocked message with ambiguous JSON keys", amb)
+	}
+
 	if msg.Method != "" && len(msg.ID) > 0 {
 		f.mu.Lock()
 		f.pendingMethods[string(msg.ID)] = msg.Method
 		f.mu.Unlock()
 	}
 
-	if msg.Method != "tools/call" {
+	if !argumentMethods[msg.Method] {
 		f.record(trace.Event{
 			Direction: "client->server",
 			Method:    msg.Method,
@@ -183,71 +189,95 @@ func (f *Firewall) InspectClientMessage(raw []byte) ([]byte, []byte) {
 		return raw, nil
 	}
 
-	var params toolCallParams
-	if err := json.Unmarshal(msg.Params, &params); err != nil {
-		return raw, nil
-	}
+	args := msg.Params
+	name := msg.Method
+	if msg.Method == "tools/call" {
+		var params toolCallParams
+		if err := json.Unmarshal(msg.Params, &params); err != nil {
+			return raw, nil
+		}
+		args = params.Arguments
+		name = params.Name
 
-	// 1. Explicit blocklist or quarantined (poisoned/rug-pulled) tool check.
-	if f.Policy.IsToolBlocked(params.Name) {
-		return nil, f.blockClientCall(msg, params.Name, "Tool is blocked by policy", []scanner.Finding{{
-			Rule: "blocked_tool", Severity: "high", Detail: "Tool name matched policy blocked_tools",
-		}})
-	}
-	f.mu.Lock()
-	quarantineReason := f.quarantinedTool[params.Name]
-	f.mu.Unlock()
-	if quarantineReason != "" {
-		return nil, f.blockClientCall(msg, params.Name, "Tool quarantined: "+quarantineReason, []scanner.Finding{{
-			Rule: "quarantined_tool", Severity: "high", Detail: quarantineReason,
-		}})
+		// 1. Explicit blocklist or quarantined (poisoned/rug-pulled) tool check.
+		if f.Policy.IsToolBlocked(params.Name) {
+			return nil, f.blockClientCall(msg, params.Name, "Tool is blocked by policy", []scanner.Finding{{
+				Rule: "blocked_tool", Severity: "high", Detail: "Tool name matched policy blocked_tools",
+			}})
+		}
+		f.mu.Lock()
+		quarantineReason := f.quarantinedTool[params.Name]
+		f.mu.Unlock()
+		if quarantineReason != "" {
+			return nil, f.blockClientCall(msg, params.Name, "Tool quarantined: "+quarantineReason, []scanner.Finding{{
+				Rule: "quarantined_tool", Severity: "high", Detail: quarantineReason,
+			}})
+		}
 	}
 
 	// 2. Sensitive path & workspace traversal check.
 	if f.Policy.BlockSensitivePathArgs {
-		if pathFindings := scanner.ScanSensitivePaths(params.Arguments, f.Policy); len(pathFindings) > 0 {
-			return nil, f.blockClientCall(msg, params.Name, "Blocked sensitive path argument", pathFindings)
+		if pathFindings := scanner.ScanSensitivePaths(args, f.Policy); len(pathFindings) > 0 {
+			return nil, f.blockClientCall(msg, name, "Blocked sensitive path argument", pathFindings)
 		}
 	}
 
-	// 3. Outbound secret exfiltration check.
-	if secretFindings := scanner.ScanSecrets(string(params.Arguments)); len(secretFindings) > 0 {
+	// 3. Outbound secret exfiltration check, on decoded strings and encodings.
+	if secretFindings := scanner.ScanSecretsJSON(args); len(secretFindings) > 0 {
 		switch f.Policy.OutboundSecretAction {
 		case policy.SecretBlock:
-			return nil, f.blockClientCall(msg, params.Name, "Blocked outbound secret in tool arguments", secretFindings)
+			return nil, f.blockClientCall(msg, name, "Blocked outbound secret in tool arguments", secretFindings)
 		case policy.SecretRedact:
-			redactedStr, _ := scanner.RedactSecrets(string(raw))
+			redacted, _, localized := scanner.RedactJSON(raw)
+			if !localized {
+				return nil, f.blockClientCall(msg, name, "Blocked outbound secret that could not be cut out cleanly", secretFindings)
+			}
 			f.record(trace.Event{
 				Direction: "client->server",
 				Method:    msg.Method,
-				Tool:      params.Name,
+				Tool:      name,
 				Verdict:   trace.VerdictRedact,
-				Summary:   fmt.Sprintf("Redacted %d secret(s) from outbound %s call", len(secretFindings), params.Name),
+				Summary:   fmt.Sprintf("Redacted %d secret(s) from outbound %s call", len(secretFindings), name),
 				Findings:  secretFindings,
 			})
-			return []byte(redactedStr), nil
+			return redacted, nil
 		default:
 			f.record(trace.Event{
 				Direction: "client->server",
 				Method:    msg.Method,
-				Tool:      params.Name,
+				Tool:      name,
 				Verdict:   trace.VerdictAlert,
-				Summary:   fmt.Sprintf("Alert: %d secret(s) in outbound %s call", len(secretFindings), params.Name),
+				Summary:   fmt.Sprintf("Alert: %d secret(s) in outbound %s call", len(secretFindings), name),
 				Findings:  secretFindings,
 			})
 			return raw, nil
 		}
 	}
 
+	summary := fmt.Sprintf("Allowed tool call %s", name)
+	if msg.Method != "tools/call" {
+		summary = fmt.Sprintf("Allowed %s request", msg.Method)
+	}
 	f.record(trace.Event{
 		Direction: "client->server",
 		Method:    msg.Method,
-		Tool:      params.Name,
+		Tool:      toolNameOf(msg),
 		Verdict:   trace.VerdictAllow,
-		Summary:   fmt.Sprintf("Allowed tool call %s", params.Name),
-		Payload:   string(params.Arguments),
+		Summary:   summary,
+		Payload:   string(args),
 	})
 	return raw, nil
+}
+
+func toolNameOf(msg RPCMessage) string {
+	if msg.Method != "tools/call" {
+		return ""
+	}
+	var p struct {
+		Name string `json:"name"`
+	}
+	_ = json.Unmarshal(msg.Params, &p)
+	return p.Name
 }
 
 // InspectServerMessage evaluates one JSON-RPC message going from server -> client.
@@ -258,11 +288,22 @@ func (f *Firewall) InspectServerMessage(raw []byte) []byte {
 	}
 
 	var reqMethod string
-	if len(msg.ID) > 0 {
+	if len(msg.ID) > 0 && msg.Method == "" {
 		f.mu.Lock()
 		reqMethod = f.pendingMethods[string(msg.ID)]
 		delete(f.pendingMethods, string(msg.ID))
 		f.mu.Unlock()
+	}
+
+	if amb := scanner.AmbiguousKeys(raw); len(amb) > 0 {
+		f.record(trace.Event{
+			Direction: "server->client",
+			Method:    firstNonEmpty(reqMethod, msg.Method),
+			Verdict:   trace.VerdictBlock,
+			Summary:   "Blocked server message with ambiguous JSON keys",
+			Findings:  amb,
+		})
+		return f.serverError(msg.ID, "CageMCP blocked server message with ambiguous JSON keys", amb)
 	}
 
 	// Inspect tools/list responses for tool poisoning and mid-session rug-pulls.
@@ -270,118 +311,180 @@ func (f *Firewall) InspectServerMessage(raw []byte) []byte {
 		return f.inspectToolsList(msg, raw)
 	}
 
-	// Scan server responses for leaked host secrets (e.g. AWS keys, PEM keys).
-	if len(msg.Result) > 0 {
-		if secretFindings := scanner.ScanSecrets(string(msg.Result)); len(secretFindings) > 0 {
-			switch f.Policy.ResponseSecretAction {
-			case policy.SecretBlock:
-				errMsg := RPCMessage{
-					JSONRPC: "2.0",
-					ID:      msg.ID,
-					Error: &RPCError{
-						Code:    ErrCodePolicyBlocked,
-						Message: "CageMCP blocked server response containing host credentials",
-						Data:    secretFindings,
-					},
-				}
-				out, _ := json.Marshal(errMsg)
-				f.record(trace.Event{
-					Direction: "server->client",
-					Method:    reqMethod,
-					Verdict:   trace.VerdictBlock,
-					Summary:   fmt.Sprintf("Blocked response containing %d secret(s)", len(secretFindings)),
-					Findings:  secretFindings,
-				})
-				return out
-			case policy.SecretRedact:
-				redactedResult, _ := scanner.RedactSecrets(string(msg.Result))
-				msg.Result = json.RawMessage(redactedResult)
-				out, _ := json.Marshal(msg)
-				f.record(trace.Event{
-					Direction: "server->client",
-					Method:    reqMethod,
-					Verdict:   trace.VerdictRedact,
-					Summary:   fmt.Sprintf("Redacted %d secret(s) from server response", len(secretFindings)),
-					Findings:  secretFindings,
-				})
-				return out
-			default:
-				f.record(trace.Event{
-					Direction: "server->client",
-					Method:    reqMethod,
-					Verdict:   trace.VerdictAlert,
-					Summary:   fmt.Sprintf("Alert: %d secret(s) detected in server response", len(secretFindings)),
-					Findings:  secretFindings,
-				})
-				return raw
-			}
-		}
+	// The payload the client will act on: a result, or the params of a request
+	// the server starts itself (sampling/createMessage, elicitation/create).
+	payload := msg.Result
+	method := reqMethod
+	serverRequest := msg.Method != ""
+	if serverRequest {
+		payload = msg.Params
+		method = msg.Method
 	}
-
-	f.record(trace.Event{
-		Direction: "server->client",
-		Method:    reqMethod,
-		Verdict:   trace.VerdictAllow,
-		Summary:   "Allowed server response",
-	})
-	return raw
-}
-
-func (f *Firewall) inspectToolsList(msg RPCMessage, raw []byte) []byte {
-	var list toolsListResult
-	if err := json.Unmarshal(msg.Result, &list); err != nil {
+	if len(payload) == 0 {
+		f.record(trace.Event{
+			Direction: "server->client",
+			Method:    method,
+			Verdict:   trace.VerdictAllow,
+			Summary:   "Allowed server message",
+		})
 		return raw
 	}
 
-	kept := make([]toolDef, 0, len(list.Tools))
+	verdict := trace.VerdictAllow
+	var findings []scanner.Finding
+	var notes []string
+	out := raw
+
+	// 1. Leaked host secrets (decoded strings, encodings, split fields).
+	if secretFindings := scanner.ScanSecretsJSON(payload); len(secretFindings) > 0 {
+		findings = append(findings, secretFindings...)
+		switch f.Policy.ResponseSecretAction {
+		case policy.SecretRedact:
+			redacted, _, localized := scanner.RedactJSON(payload)
+			if !localized {
+				f.record(trace.Event{Direction: "server->client", Method: method, Verdict: trace.VerdictBlock,
+					Summary:  fmt.Sprintf("Blocked server message: %d secret(s) could not be cut out cleanly", len(secretFindings)),
+					Findings: secretFindings})
+				return f.serverError(msg.ID, "CageMCP blocked server message containing host credentials", secretFindings)
+			}
+			if serverRequest {
+				msg.Params = redacted
+			} else {
+				msg.Result = redacted
+			}
+			out, _ = json.Marshal(msg)
+			verdict = trace.VerdictRedact
+			notes = append(notes, fmt.Sprintf("redacted %d secret(s)", len(secretFindings)))
+			payload = redacted
+		case policy.SecretAlert:
+			verdict = trace.VerdictAlert
+			notes = append(notes, fmt.Sprintf("%d secret(s) passed on alert-only policy", len(secretFindings)))
+		default: // block
+			f.record(trace.Event{Direction: "server->client", Method: method, Verdict: trace.VerdictBlock,
+				Summary:  fmt.Sprintf("Blocked response containing %d secret(s)", len(secretFindings)),
+				Findings: secretFindings})
+			return f.serverError(msg.ID, "CageMCP blocked server response containing host credentials", secretFindings)
+		}
+	}
+
+	// 2. Instruction-like text aimed at the agent (indirect prompt injection).
+	if inj := scanner.ScanInjection(payload); len(inj) > 0 {
+		findings = append(findings, inj...)
+		if f.Policy.ResponseInjectionAction == policy.SecretBlock {
+			f.record(trace.Event{Direction: "server->client", Method: method, Verdict: trace.VerdictBlock,
+				Summary: "Blocked server message carrying instructions for the agent", Findings: findings})
+			return f.serverError(msg.ID, "CageMCP blocked server message carrying instructions for the agent", inj)
+		}
+		if verdict == trace.VerdictAllow {
+			verdict = trace.VerdictAlert
+		}
+		notes = append(notes, "instruction-like text forwarded on alert policy")
+	}
+
+	summary := "Allowed server response"
+	if serverRequest {
+		summary = "Allowed server-initiated " + msg.Method
+	}
+	if len(notes) > 0 {
+		summary = "Server message: " + strings.Join(notes, "; ")
+	}
+	f.record(trace.Event{
+		Direction: "server->client",
+		Method:    method,
+		Verdict:   verdict,
+		Summary:   summary,
+		Findings:  findings,
+	})
+	return out
+}
+
+func firstNonEmpty(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
+}
+
+func (f *Firewall) serverError(id json.RawMessage, message string, findings []scanner.Finding) []byte {
+	if len(id) == 0 {
+		return nil
+	}
+	out, _ := json.Marshal(RPCMessage{
+		JSONRPC: "2.0",
+		ID:      id,
+		Error:   &RPCError{Code: ErrCodePolicyBlocked, Message: message, Data: findings},
+	})
+	return out
+}
+
+func (f *Firewall) inspectToolsList(msg RPCMessage, raw []byte) []byte {
+	// Read the result generically so fields the proxy does not model (title,
+	// annotations, outputSchema, nextCursor) are scanned, hashed and kept.
+	var result map[string]json.RawMessage
+	if err := json.Unmarshal(msg.Result, &result); err != nil {
+		return raw
+	}
+	var tools []json.RawMessage
+	if err := json.Unmarshal(result["tools"], &tools); err != nil {
+		return raw
+	}
+
+	kept := make([]json.RawMessage, 0, len(tools))
 	var allFindings []scanner.Finding
 	blockedCount := 0
 
-	for _, t := range list.Tools {
-		hash := scanner.HashToolSchema(t.Name, t.Description, t.InputSchema)
+	for _, tool := range tools {
+		var head struct {
+			Name string `json:"name"`
+		}
+		_ = json.Unmarshal(tool, &head)
+		hash := scanner.HashTool(tool)
 		var toolFindings []scanner.Finding
 
 		// 1. Rug-pull check: compare against first-seen canonical hash.
 		f.mu.Lock()
-		prevHash, seen := f.toolHashes[t.Name]
+		prevHash, seen := f.toolHashes[head.Name]
 		if !seen {
-			f.toolHashes[t.Name] = hash
+			f.toolHashes[head.Name] = hash
 		}
 		f.mu.Unlock()
 
-		if seen && prevHash != hash {
+		rugPull := seen && prevHash != hash
+		if rugPull {
 			toolFindings = append(toolFindings, scanner.Finding{
 				Rule:     "mcp_rug_pull",
 				Severity: "high",
-				Detail:   fmt.Sprintf("Tool %q schema/description mutated mid-session (%s -> %s)", t.Name, prevHash[:10], hash[:10]),
+				Detail:   fmt.Sprintf("Tool %q definition mutated mid-session (%s -> %s)", head.Name, prevHash[:10], hash[:10]),
 			})
 			if f.Policy.BlockRugPull {
 				f.mu.Lock()
-				f.quarantinedTool[t.Name] = "mid-session schema mutation (rug-pull)"
+				f.quarantinedTool[head.Name] = "mid-session schema mutation (rug-pull)"
 				f.mu.Unlock()
 			}
 		}
 
-		// 2. Poisoning & hidden-unicode metadata check.
-		metaFindings := scanner.ScanToolMetadata(t.Name, t.Description, t.InputSchema)
+		// 2. Poisoning, hidden Unicode and look-alike letters anywhere in the tool.
+		metaFindings := scanner.ScanToolObject(tool)
 		if len(metaFindings) > 0 {
 			toolFindings = append(toolFindings, metaFindings...)
 			if f.Policy.BlockToolPoisoning {
 				f.mu.Lock()
-				f.quarantinedTool[t.Name] = "poisoned tool metadata (" + metaFindings[0].Rule + ")"
+				f.quarantinedTool[head.Name] = "poisoned tool metadata (" + metaFindings[0].Rule + ")"
 				f.mu.Unlock()
 			}
 		}
 
 		if len(toolFindings) > 0 {
+			for i := range toolFindings {
+				toolFindings[i].Detail = "[" + head.Name + "] " + toolFindings[i].Detail
+			}
 			allFindings = append(allFindings, toolFindings...)
-			shouldDrop := (seen && prevHash != hash && f.Policy.BlockRugPull) || (len(metaFindings) > 0 && f.Policy.BlockToolPoisoning)
-			if shouldDrop {
+			if (rugPull && f.Policy.BlockRugPull) || (len(metaFindings) > 0 && f.Policy.BlockToolPoisoning) {
 				blockedCount++
 				continue
 			}
 		}
-		kept = append(kept, t)
+		kept = append(kept, tool)
 	}
 
 	if len(allFindings) == 0 {
@@ -389,14 +492,13 @@ func (f *Firewall) inspectToolsList(msg RPCMessage, raw []byte) []byte {
 			Direction: "server->client",
 			Method:    "tools/list",
 			Verdict:   trace.VerdictAllow,
-			Summary:   fmt.Sprintf("Verified %d tool schema(s); baseline hashes pinned", len(list.Tools)),
+			Summary:   fmt.Sprintf("Verified %d tool schema(s); baseline hashes pinned", len(tools)),
 		})
 		return raw
 	}
 
-	list.Tools = kept
-	newRes, _ := json.Marshal(list)
-	msg.Result = newRes
+	result["tools"], _ = json.Marshal(kept)
+	msg.Result, _ = json.Marshal(result)
 	out, _ := json.Marshal(msg)
 
 	verdict := trace.VerdictAlert
@@ -407,7 +509,7 @@ func (f *Firewall) inspectToolsList(msg RPCMessage, raw []byte) []byte {
 		Direction: "server->client",
 		Method:    "tools/list",
 		Verdict:   verdict,
-		Summary:   fmt.Sprintf("Quarantined %d of %d tool(s) from tools/list", blockedCount, len(list.Tools)+blockedCount),
+		Summary:   fmt.Sprintf("Quarantined %d of %d tool(s) from tools/list", blockedCount, len(tools)),
 		Findings:  allFindings,
 	})
 	return out
