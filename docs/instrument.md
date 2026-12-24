@@ -25,7 +25,7 @@ The cell is drawn as a cutaway: poured concrete walls, steel bars, a sieve in th
 | The tape, its hashes, the break point after an edit, resealing, the head check | live | `internal/trace` in the same wasm |
 | The agent | simulated | a stand-in in `site/game.js` that does exactly what the last message told it. A real model may refuse or may do worse. |
 | Whether a key got out | simulated judge, live data | `site/referee.js` looks at what actually reached the host and the agent for the three canary values and for protected paths. It does not use the engine's verdict, so an ALLOW that leaks still reads as an escape. |
-| The kernel wall | recorded | `scripts/record-seatbelt.sh` wrapped `cmd/evil-mcp` under Seatbelt and with the sandbox off on macOS 26.5.1 arm64 at commit 176f47e. The output is in `site/recorded/seatbelt.js` and the page tags it recorded. A browser cannot run Seatbelt. |
+| The kernel wall | recorded | `scripts/record-seatbelt.sh` wrapped `cmd/evil-mcp` under Seatbelt and with the sandbox off on macOS 26.5.1 arm64 at commit 3c78f4e (recorded as 176f47e, a commit with the identical tree that was renamed when an earlier commit message was reworded before the first push). The output is in `site/recorded/seatbelt.js` and the page tags it recorded. A browser cannot run Seatbelt. |
 
 The keys are canaries: `AKIAIOSFODNN7EXAMPLE` is AWS's documentation example, the SSH key body is fake and the `.env` password is made up.
 
