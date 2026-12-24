@@ -77,6 +77,10 @@ These are not caught, and the page lets you prove it:
 - The wasm is 4,748,997 bytes, so the first load is slow on a poor connection.
 - The page was checked in Chromium on macOS only.
 
+## Screenshots
+
+`docs/shots/cover.png` (1280x800) is the `codes` plan getting the AWS key out. `mobile.png` (390x844) is the first screen on a phone with the opening attempt held. `dark.png` (1440x900) is the parser latch refusing `description` next to `Description`. `tamper.png` (1440x900) is the tape after record 7 was rewritten: `trace.Verify` stops at seq 7.
+
 ## Build and run
 
 ```bash
