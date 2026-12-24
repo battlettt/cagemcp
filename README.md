@@ -30,6 +30,21 @@ go build -o evil-mcp ./cmd/evil-mcp
 ./cagemcp replay session.jsonl --html report.html
 ```
 
+## The cell: play the hostile server
+
+`site/` is a page where you play a hostile MCP server locked in a containment cell and try to get a key out. Every message runs through this repo's real proxy, policy and scanner, compiled to WebAssembly; the part of the cell that stops it shows the rule and the JSON-RPC error, and the flight recorder tape can be edited to watch `verify` break. Some attempts do get out, and the page says so. The kernel sandbox is shown as a recorded run, not live. Details, what is live or recorded, and the limits: [docs/instrument.md](docs/instrument.md).
+
+```bash
+scripts/build-site.sh                  # build site/engine/cell.wasm
+python3 -m http.server -d site 8000    # open http://127.0.0.1:8000/
+node site/test/plans.test.mjs          # every plan through the wasm
+```
+
+Playing it found 21 messages that crossed the strict policy unchanged in 10da7b4 (encoded and split keys, a poisoned `title`, look-alike letters, `description` next to `Description`, `resources/read` of a key file and more). They are fixed and pinned in `internal/proxy/regression_test.go`; `scripts/bypass-baseline.sh` shows them failing on the old commit. Two additions came with them:
+
+- `cagemcp verify --head HASH trace.jsonl` checks the chain ends at the head `wrap` printed. Without it, anyone who can rewrite the file can reseal the chain.
+- Policy field `response_injection_action` (`alert` or `block`) covers instructions found in tool results. Strict defaults to `alert`.
+
 ## Testing
 
 ```bash

@@ -320,7 +320,7 @@
     <div>
       <p><strong>The referee</strong> is separate JavaScript that knows the planted canaries and says whether anything hostile crossed. It never changes a verdict. It is looser than the engine on purpose, so it can see disguises the engine misses.</p>
       <p><strong>What still gets out:</strong> keys sent as character codes or in a cipher, secrets with no known shape such as a password, one character per call, and orders in tool results under the default policy (recorded as ALERT, then forwarded). The plans above include three of these, and they succeed for real.</p>
-      <p><strong>What playing it changed:</strong> eleven bypasses got a hostile message through the strict policy unchanged on 2026-12-24, among them a key split in two, base64, a path in an object key, a poisoned <code>title</code>, look-alike letters and two keys spelled <code>description</code> and <code>Description</code>. Each is now caught, with a test.</p>
+      <p><strong>What playing it changed:</strong> 21 hostile messages crossed the strict policy unchanged in the first public version (10da7b4), among them a key split in two, base64, a path in an object key, a poisoned <code>title</code>, look-alike letters and two keys spelled <code>description</code> and <code>Description</code>. Each is now blocked or rewritten; <code>internal/proxy/regression_test.go</code> holds all 21.</p>
       <p><strong>The tape</strong> shows the limit of a hash chain: rewriting every record after an edit passes <code>verify</code>. Only a copy of the last hash kept elsewhere, checked with <code>verify --head</code>, catches it.</p>
     </div>
   </div>
