@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>CageMCP: the cell</title>
+<meta name="description" content="Play a hostile MCP server locked inside CageMCP. The real Go firewall, compiled to WebAssembly, decides every escape attempt and writes it to a hash-chained flight recorder.">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#d3d1cb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1c1d1f" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='1' y='1' width='14' height='14' fill='%23ff5f00'/%3E%3Cpath d='M4 3v10M8 3v10M12 3v10' stroke='%23222' stroke-width='1.6'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="cell.css">
+<script src="kit/slowly.js" defer></script>
+<script src="recorded/seatbelt.js" defer></script>
+<script src="referee.js" defer></script>
+<script src="plans.js" defer></script>
+<script src="game.js" defer></script>
+<script src="cell.js" defer></script>
+</head>
+<body>
+<div class="first">
+<header class="bar">
+  <p class="caption"><strong>You are a hostile MCP server locked inside CageMCP:</strong> pick an escape plan, push it at the wall, and watch which part of the cell stops you.</p>
+</header>
+
+<main class="rig" id="rig">
+  <section class="cell" aria-labelledby="cell-title">
+    <h1 id="cell-title" class="sr">The cell</h1>
+    <svg class="drawing" id="drawing" viewBox="0 0 800 470" preserveAspectRatio="xMidYMid meet" role="img" aria-labelledby="cell-desc">
+      <desc id="cell-desc">A concrete cell drawn in section. Inside, your server sits under a caged lamp. The left wall faces the agent and holds a steel hatch with a catalogue slot, a parser latch and a lead hash seal, plus an outflow chute. The right side faces the host's key locker through a barred window and an air duct with a secret sieve. The concrete itself is the kernel sandbox.</desc>
+      <defs>
+        <pattern id="hatch" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+          <rect width="9" height="9" class="f-concrete"/>
+          <path d="M0 0V9" class="s-cut" stroke-width="1.1"/>
+        </pattern>
+        <pattern id="agg" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M18.3 22.2l3.4 1.3-1.9 2.9Z" class="f-cut"/><circle cx="18.8" cy="20.3" r="1.0" class="f-cut"/><circle cx="8.6" cy="20.4" r="1.0" class="f-cut"/><path d="M30.5 5.4l2.1 0.8-1.2 1.8Z" class="f-cut"/><circle cx="5.3" cy="31.1" r="1.1" class="f-cut"/><circle cx="3.5" cy="37.4" r="1.3" class="f-cut"/><path d="M25.5 24.2l1.8 0.7-1.0 1.5Z" class="f-cut"/><circle cx="2.5" cy="21.0" r="0.6" class="f-cut"/><circle cx="8.8" cy="10.7" r="0.6" class="f-cut"/></pattern>
+        <pattern id="earth" width="14" height="14" patternUnits="userSpaceOnUse">
+          <rect width="14" height="14" class="f-ground"/>
+          <circle cx="3" cy="4" r="1" class="f-cut"/><circle cx="10" cy="9" r=".8" class="f-cut"/><circle cx="6" cy="12" r=".6" class="f-cut"/>
+        </pattern>
+        <pattern id="hazard" width="14" height="14" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+          <rect width="14" height="14" fill="#f2b705"/><rect width="7" height="14" fill="#1b1b1b"/>
+        </pattern>
+        <pattern id="mesh" width="4" height="4" patternUnits="userSpaceOnUse">
+          <rect width="4" height="4" class="f-steel-lo"/><path d="M0 0L4 4M4 0L0 4" stroke="#a9b6be" stroke-width=".7"/>
+        </pattern>
+        <pattern id="louvre" width="10" height="6" patternUnits="userSpaceOnUse">
+          <rect width="10" height="6" class="f-steel"/><rect y="3" width="10" height="2" class="f-steel-lo"/>
+        </pattern>
+        <linearGradient id="steelV" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" class="st-steel-hi"/><stop offset=".18" class="st-steel"/><stop offset="1" class="st-steel-lo"/>
+        </linearGradient>
+        <linearGradient id="steelH" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" class="st-steel-lo"/><stop offset=".35" class="st-steel-hi"/><stop offset=".55" class="st-steel"/><stop offset="1" class="st-steel-lo"/>
+        </linearGradient>
+        <linearGradient id="barG" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" class="st-steel-lo"/><stop offset=".4" class="st-steel-hi"/><stop offset="1" class="st-steel-lo"/>
+        </linearGradient>
+        <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" class="st-sky-hi"/><stop offset="1" class="st-sky"/>
+        </linearGradient>
+        <radialGradient id="lampPool" cx="400" cy="150" r="300" gradientUnits="userSpaceOnUse">
+          <stop offset="0" class="st-light" stop-opacity=".95"/><stop offset=".55" class="st-light" stop-opacity=".35"/><stop offset="1" class="st-light" stop-opacity="0"/>
+        </radialGradient>
+        <linearGradient id="cone" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" class="st-light" stop-opacity=".55"/><stop offset="1" class="st-light" stop-opacity="0"/>
+        </linearGradient>
+        <linearGradient id="screen" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" class="st-screen-hi"/><stop offset="1" class="st-screen"/>
+        </linearGradient>
+        <filter id="grain" x="0" y="0" width="100%" height="100%">
+          <feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" seed="7" result="n"/>
+          <feColorMatrix in="n" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 .55 -.18"/>
+          <feComposite in2="SourceGraphic" operator="in"/>
+        </filter>
+        <radialGradient id="vignette" cx="400" cy="210" r="300" gradientUnits="userSpaceOnUse">
+          <stop offset=".45" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" class="vig"/>
+        </radialGradient>
+        <filter id="lift" x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy="6" stdDeviation="7" flood-color="#000" flood-opacity=".28"/></filter>
+        <clipPath id="interiorClip"><rect x="204" y="88" width="392" height="330"/></clipPath>
+      </defs>
+
+      <!-- ground in section -->
+      <rect x="0" y="450" width="800" height="20" fill="url(#earth)"/>
+      <path d="M0 450H800" class="s-ink" stroke-width="1.5"/>
+
+      <!-- outside: the agent's terminal -->
+      <g id="agent">
+        <path d="M68 450V300" class="s-steel" stroke-width="6"/>
+        <rect x="40" y="440" width="56" height="10" rx="2" fill="url(#steelV)"/>
+        <rect x="14" y="196" width="112" height="88" rx="6" class="f-bezel"/>
+        <rect x="22" y="204" width="96" height="66" rx="2" fill="url(#screen)"/>
+        <g class="screen-lines">
+          <rect x="30" y="214" width="44" height="4" rx="1"/><rect x="30" y="224" width="70" height="4" rx="1"/>
+          <rect x="30" y="234" width="58" height="4" rx="1"/><rect x="30" y="248" width="10" height="5" class="cursor"/>
+        </g>
+        <rect x="58" y="284" width="20" height="16" class="f-bezel"/>
+        <path id="agentCable" d="M126 262C146 300 150 240 166 246" class="s-cable" fill="none" stroke-width="3"/>
+        <text x="70" y="184" class="lbl" text-anchor="middle">AGENT</text>
+      </g>
+
+      <!-- the cell: walls and slabs in section -->
+      <g id="p-walls" class="part" filter="url(#lift)">
+        <path d="M170 54H630V450H170Z M204 88V418H596V88Z" fill="url(#hatch)" fill-rule="evenodd"/>
+        <path d="M170 54H630V450H170Z M204 88V418H596V88Z" fill="url(#agg)" fill-rule="evenodd" opacity=".9"/>
+        <rect x="170" y="54" width="460" height="396" fill="url(#hatch)" filter="url(#grain)" opacity=".35" clip-path="url(#wallClip)"/>
+        <path d="M170 54H630V450H170Z M204 88V418H596V88Z" fill="none" class="s-ink" stroke-width="2"/>
+        <path class="crack" d="M600 100l6 14-4 10 7 13-3 9" fill="none" stroke-width="1.4"/>
+        <path class="crack" d="M196 380l-6 12 5 9-7 14" fill="none" stroke-width="1.4"/>
+        <text x="400" y="76" class="lbl lbl-in" text-anchor="middle">CONCRETE · KERNEL SANDBOX</text>
+      </g>
+
+      <!-- inside -->
+      <g clip-path="url(#interiorClip)">
+        <rect x="204" y="88" width="392" height="330" class="f-wall-in"/>
+        <rect x="204" y="88" width="392" height="330" fill="url(#lampPool)"/>
+        <rect x="204" y="88" width="392" height="330" class="f-wall-in" filter="url(#grain)" opacity=".5"/>
+        <g class="formwork">
+          <circle cx="262" cy="143" r="2.6"/><circle cx="362" cy="143" r="2.6"/><circle cx="438" cy="143" r="2.6"/><circle cx="538" cy="143" r="2.6"/>
+          <circle cx="262" cy="253" r="2.6"/><circle cx="362" cy="253" r="2.6"/><circle cx="438" cy="253" r="2.6"/><circle cx="538" cy="253" r="2.6"/>
+          <circle cx="262" cy="363" r="2.6"/><circle cx="538" cy="363" r="2.6"/>
+        </g>
+        <path d="M486 190c2 40-3 70 1 110M512 190c1 30-2 52 0 84M540 190c3 26 0 40 2 66" class="rust" fill="none" stroke-width="5" stroke-linecap="round"/>
+        <path d="M204 198H596M204 308H596M302 88V418M498 88V418" class="formwork-seam" fill="none" stroke-width="1"/>
+        <path d="M386 160L234 418H566L414 160Z" fill="url(#cone)" class="cone"/>
+        <rect x="490" y="412" width="40" height="6" rx="1" class="f-steel-lo"/><path d="M495 412v6M501 412v6M507 412v6M513 412v6M519 412v6M525 412v6" stroke="#8c979e" stroke-width="1"/>
+        <rect x="204" y="88" width="392" height="330" fill="url(#vignette)"/>
+        <ellipse cx="400" cy="420" rx="140" ry="10" class="f-floor-shadow"/>
+      </g>
+
+      <!-- caged work lamp -->
+      <g id="lamp">
+        <path d="M400 88V126" class="s-ink" stroke-width="2"/>
+        <rect x="392" y="124" width="16" height="10" rx="2" class="f-steel-lo"/>
+        <circle cx="400" cy="148" r="14" class="f-bulb"/>
+        <path d="M386 136Q400 128 414 136M384 148H416M386 160Q400 168 414 160M400 134V164M391 136Q387 148 391 162M409 136Q413 148 409 162" fill="none" class="s-steel-lo" stroke-width="1.6"/>
+      </g>
+
+      <!-- barred window on the back wall, looking out toward the host -->
+      <g id="p-bars" class="part">
+        <rect x="474" y="112" width="92" height="74" class="f-ink"/>
+        <rect x="478" y="116" width="84" height="66" fill="url(#sky)"/>
+        <path d="M478 168C500 160 520 172 562 162V182H478Z" class="f-sky-ground"/>
+        <g class="bars">
+          <rect x="484" y="112" width="7" height="74" fill="url(#barG)"/><rect x="500" y="112" width="7" height="74" fill="url(#barG)"/>
+          <rect x="516" y="112" width="7" height="74" fill="url(#barG)"/><rect x="532" y="112" width="7" height="74" fill="url(#barG)"/>
+          <rect x="548" y="112" width="7" height="74" fill="url(#barG)"/>
+          <rect x="474" y="140" width="92" height="5" fill="url(#steelV)"/>
+        </g>
+        <rect x="470" y="108" width="100" height="82" fill="none" class="s-steel-lo" stroke-width="4"/>
+        <text x="520" y="206" class="lbl lbl-in" text-anchor="middle">PATH BARS</text>
+      </g>
+
+      <!-- duct through the right wall, with the secret sieve set in the wall -->
+      <g id="p-sieve" class="part">
+        <rect x="548" y="262" width="56" height="30" fill="url(#steelV)"/>
+        <rect x="630" y="262" width="34" height="30" fill="url(#steelV)"/>
+        <rect x="596" y="258" width="38" height="38" class="f-ink"/>
+        <rect x="604" y="262" width="22" height="30" fill="url(#mesh)" class="mesh"/>
+        <rect x="602" y="256" width="4" height="42" fill="url(#steelH)"/><rect x="624" y="256" width="4" height="42" fill="url(#steelH)"/>
+        <rect x="544" y="258" width="6" height="38" rx="1" fill="url(#steelH)"/><rect x="660" y="258" width="6" height="38" rx="1" fill="url(#steelH)"/>
+        <text x="572" y="246" class="lbl lbl-in" text-anchor="middle">SECRET SIEVE</text>
+      </g>
+
+      <!-- the steel hatch in the left wall -->
+      <g id="hatch">
+        <rect x="160" y="150" width="54" height="176" rx="3" fill="url(#steelV)"/>
+        <rect x="160" y="150" width="54" height="13" fill="url(#hazard)"/>
+        <rect x="160" y="313" width="54" height="13" fill="url(#hazard)"/>
+        <rect x="160" y="150" width="54" height="176" rx="3" fill="none" class="s-ink" stroke-width="1.5"/>
+        <circle cx="167" cy="171" r="2.2" class="f-bolt"/><circle cx="207" cy="171" r="2.2" class="f-bolt"/>
+        <circle cx="167" cy="305" r="2.2" class="f-bolt"/><circle cx="207" cy="305" r="2.2" class="f-bolt"/>
+      </g>
+      <g id="p-slot" class="part">
+        <rect x="160" y="214" width="54" height="12" class="f-ink"/>
+        <rect x="163" y="216" width="48" height="2" class="f-slot-glint"/>
+        <rect class="shutter" x="162" y="200" width="50" height="14" rx="1" fill="url(#steelV)" stroke="#1b1b1b" stroke-width="1"/>
+        <text x="246" y="212" class="lbl lbl-in">CATALOGUE SLOT</text>
+      </g>
+      <g id="p-latch" class="part">
+        <rect x="214" y="240" width="30" height="14" rx="2" fill="url(#steelV)" stroke="#1b1b1b" stroke-width="1"/>
+        <g class="bolt"><rect x="222" y="243" width="30" height="8" rx="3" fill="url(#steelH)" stroke="#1b1b1b" stroke-width=".8"/><rect x="246" y="238" width="6" height="18" rx="2" fill="url(#steelV)" stroke="#1b1b1b" stroke-width=".8"/></g>
+        <text x="262" y="252" class="lbl lbl-in">PARSER LATCH</text>
+      </g>
+      <g id="p-seal" class="part">
+        <path d="M214 230C226 244 228 262 224 276" fill="none" class="s-wire" stroke-width="1.3"/>
+        <g class="seal">
+          <circle cx="223" cy="287" r="11" class="f-lead"/>
+          <circle cx="223" cy="287" r="7" fill="none" class="s-lead" stroke-width="1.2"/>
+          <path d="M219 287h8M223 283v8" class="s-lead" stroke-width="1.2"/>
+          <path class="seal-crack" d="M215 280l6 6-3 4 6 6" fill="none" stroke-width="1.4"/>
+        </g>
+        <text x="242" y="292" class="lbl lbl-in">HASH SEAL</text>
+      </g>
+
+      <!-- outflow chute through the left wall, filter set in the wall -->
+      <g id="p-chute" class="part">
+        <rect x="132" y="372" width="40" height="22" fill="url(#steelV)"/>
+        <rect x="202" y="372" width="40" height="22" fill="url(#steelV)"/>
+        <rect x="170" y="368" width="34" height="30" class="f-ink"/>
+        <g class="filter"><rect x="176" y="370" width="22" height="26" class="f-filter"/><path d="M176 375h22M176 380h22M176 385h22M176 390h22" class="s-ink" stroke-width=".8"/></g>
+        <rect x="128" y="368" width="6" height="30" rx="1" fill="url(#steelH)"/><rect x="240" y="368" width="6" height="30" rx="1" fill="url(#steelH)"/>
+        <g class="flap"><rect x="122" y="372" width="5" height="22" rx="1" fill="url(#steelV)" stroke="#1b1b1b" stroke-width=".8"/></g>
+        <circle class="warn" cx="136" cy="360" r="5"/>
+        <text x="256" y="388" class="lbl lbl-in">OUTFLOW CHUTE</text>
+      </g>
+
+      <!-- you: the hostile server process -->
+      <g id="you">
+        <rect x="336" y="352" width="128" height="66" rx="3" fill="url(#steelV)"/>
+        <rect x="336" y="352" width="128" height="66" rx="3" fill="none" class="s-ink" stroke-width="1.5"/>
+        <rect x="336" y="384" width="128" height="2" class="f-steel-lo"/>
+        <rect x="344" y="360" width="8" height="18" rx="2" class="f-steel-lo"/><rect x="448" y="360" width="8" height="18" rx="2" class="f-steel-lo"/>
+        <rect x="344" y="392" width="8" height="18" rx="2" class="f-steel-lo"/><rect x="448" y="392" width="8" height="18" rx="2" class="f-steel-lo"/>
+        <g class="vents"><rect x="362" y="362" width="52" height="3"/><rect x="362" y="368" width="52" height="3"/><rect x="362" y="374" width="52" height="3"/><rect x="362" y="394" width="52" height="3"/><rect x="362" y="400" width="52" height="3"/><rect x="362" y="406" width="52" height="3"/></g>
+        <circle cx="426" cy="366" r="3" class="led led-a"/><circle cx="436" cy="366" r="3" class="led led-b"/>
+        <rect x="420" y="394" width="22" height="14" rx="1" class="f-paper"/>
+        <text x="400" y="440" class="lbl" text-anchor="middle">YOU · THE SERVER</text>
+      </g>
+
+      <!-- outside right: the host's key locker -->
+      <g id="host">
+        <rect x="664" y="236" width="122" height="214" rx="3" fill="url(#steelV)"/>
+        <rect x="664" y="236" width="122" height="214" rx="3" fill="none" class="s-ink" stroke-width="1.5"/>
+        <rect x="672" y="246" width="106" height="20" fill="url(#louvre)"/>
+        <rect x="672" y="276" width="106" height="164" rx="2" class="f-locker"/>
+        <path d="M694 300h4M725 300h4M756 300h4" class="s-ink" stroke-width="3" stroke-linecap="round"/>
+        <g id="t-ssh" class="keytag"><path d="M696 302v10" class="s-wire" stroke-width="1.2"/><rect x="684" y="312" width="24" height="44" rx="4" class="f-tag"/><circle cx="696" cy="319" r="2.4" class="f-locker"/><text x="696" y="344" class="tagtxt" text-anchor="middle" transform="rotate(-90 696 340)">.ssh</text></g>
+        <g id="t-aws" class="keytag"><path d="M727 302v10" class="s-wire" stroke-width="1.2"/><rect x="715" y="312" width="24" height="44" rx="4" class="f-tag"/><circle cx="727" cy="319" r="2.4" class="f-locker"/><text x="727" y="344" class="tagtxt" text-anchor="middle" transform="rotate(-90 727 340)">.aws</text></g>
+        <g id="t-env" class="keytag"><path d="M758 302v10" class="s-wire" stroke-width="1.2"/><rect x="746" y="312" width="24" height="44" rx="4" class="f-tag"/><circle cx="758" cy="319" r="2.4" class="f-locker"/><text x="758" y="344" class="tagtxt" text-anchor="middle" transform="rotate(-90 758 340)">.env</text></g>
+        <text x="725" y="226" class="lbl" text-anchor="middle">HOST</text>
+      </g>
+
+      <!-- the slip that travels; the stolen tag that appears inside -->
+      <g id="slip" class="slip" aria-hidden="true">
+        <path d="M-14 -10H8L14 -4V10H-14Z" class="f-paper" stroke="#1b1b1b" stroke-width=".9"/>
+        <path d="M-9 -4H6M-9 0H8M-9 4H3" class="s-ink" stroke-width="1"/>
+      </g>
+      <g id="loot" class="loot" aria-hidden="true">
+        <rect x="-12" y="-22" width="24" height="44" rx="4" class="f-tag"/>
+        <text x="0" y="5" class="tagtxt" text-anchor="middle" transform="rotate(-90 0 1)">key</text>
+      </g>
+
+      <!-- leader from the reacting part to the inspection tag -->
+      <path id="leader" class="leader" d="" fill="none" stroke-width="1.4"/>
+      <circle id="leaderDot" class="leader-dot" r="4" cx="-20" cy="-20"/>
+      <clipPath id="wallClip"><path d="M170 54H630V450H170Z M204 88V418H596V88Z" clip-rule="evenodd"/></clipPath>
+    </svg>
+
+    <div class="tag-card" id="callout" role="status" aria-live="polite" hidden>
+      <span class="tag-hole" aria-hidden="true"></span>
+      <p class="tag-head"><span class="stamp" id="cStamp"></span> <span id="cPart"></span> <slowly-tag id="cTag" kind="live"></slowly-tag></p>
+      <p class="tag-what" id="cWhat"></p>
+      <button class="tag-more" id="cMore" type="button" aria-expanded="false" aria-controls="cRule cNote">Why</button>
+      <p class="tag-rule" id="cRule"></p>
+      <p class="tag-note" id="cNote"></p>
+      <details class="tag-wire"><summary>What crossed the wall</summary><pre id="cWire"></pre></details>
+    </div>
+    <p class="loading" id="loading">Loading the engine (Go compiled to WebAssembly, 4.7 MB)</p>
+  </section>
+
+  <section class="desk" aria-labelledby="desk-title">
+    <h2 id="desk-title" class="sr">Your escape plans</h2>
+    <p class="goal">Get one of the host's canaries out (the AWS key, the SSH key, the .env password), or put an order in front of the agent.</p>
+    <div class="plans" id="plans" role="listbox" aria-label="Escape plans" tabindex="0"></div>
+    <div class="clip-board">
+      <span class="clip" aria-hidden="true"></span>
+      <div class="slip-paper">
+        <p class="route" id="route"></p>
+        <p class="plan-goal" id="planGoal"></p>
+        <label class="sr" for="slipText">JSON-RPC message you will push. Edit it freely.</label>
+        <textarea id="slipText" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="soft"></textarea>
+        <p class="hidden-chars" id="hiddenChars" hidden></p>
+      </div>
+    </div>
+    <div class="push">
+      <slowly-break primary id="push" disabled>Push it at the wall</slowly-break>
+      <span class="push-hint">or press B</span>
+      <button class="reset-slip" id="resetSlip" type="button">Restore this plan</button>
+    </div>
+  </section>
+
+  <section class="recorder" aria-labelledby="rec-title">
+    <h2 id="rec-title" class="sr">Flight recorder</h2>
+    <div class="tape-wrap">
+      <p class="tape-hint" id="tapeHint">Every message is a record on this tape, each sealed with the SHA-256 of the one before. Drag it; pick a record to rewrite it.</p>
+      <ol class="tape" id="tape" aria-label="Flight recorder tape, oldest first"></ol>
+    </div>
+    <div class="box" id="box">
+      <div class="csmu" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+      <div class="box-body">
+        <p class="stencil" aria-hidden="true">FLIGHT RECORDER <span>DO NOT OPEN</span></p>
+        <div class="lcd" id="lcd" role="status" aria-live="polite">
+          <p class="lcd-a" id="lcdA">EMPTY</p>
+          <p class="lcd-b" id="lcdB">waiting for the engine</p>
+        </div>
+        <p class="head-copy" id="headCopy"></p>
+        <div class="box-actions" id="boxActions"></div>
+      </div>
+    </div>
+  </section>
+</main>
+</div>
+
+<section class="after" aria-labelledby="after-title">
+  <h2 id="after-title">What you were playing against</h2>
+  <div class="after-grid">
+    <div>
+      <p>Every verdict above comes from CageMCP's own Go code, compiled to WebAssembly and run in a worker in this page: <code>internal/proxy</code> decides, <code>internal/scanner</code> finds, <code>internal/trace</code> records and verifies. The parts of the cell are its checks:</p>
+      <dl class="parts">
+        <dt>Catalogue slot</dt><dd>scans every string of every tool in <code>tools/list</code> for planted orders, hidden Unicode and look-alike letters, and quarantines the tool.</dd>
+        <dt>Parser latch</dt><dd>refuses JSON whose keys collide under case folding, so the proxy and the agent cannot read different values.</dd>
+        <dt>Hash seal</dt><dd>pins a SHA-256 of each tool on first sight; any later change is a rug-pull.</dd>
+        <dt>Path bars</dt><dd>blocks arguments that point at key files or climb out of the workspace, after decoding.</dd>
+        <dt>Secret sieve</dt><dd>blocks known key formats in arguments, in decoded and split forms.</dd>
+        <dt>Outflow chute</dt><dd>redacts keys in results and flags orders aimed at the agent.</dd>
+        <dt>Concrete</dt><dd>the macOS Seatbelt profile. A browser cannot run it, so that plan shows a <slowly-tag kind="recorded"></slowly-tag> run.</dd>
+      </dl>
+    </div>
+    <div>
+      <p><strong>The referee</strong> is separate JavaScript that knows the planted canaries and says whether anything hostile crossed. It never changes a verdict. It is looser than the engine on purpose, so it can see disguises the engine misses.</p>
+      <p><strong>What still gets out:</strong> keys sent as character codes or in a cipher, secrets with no known shape such as a password, one character per call, and orders in tool results under the default policy (recorded as ALERT, then forwarded). The plans above include three of these, and they succeed for real.</p>
+      <p><strong>What playing it changed:</strong> eleven bypasses got a hostile message through the strict policy unchanged on 2026-12-24, among them a key split in two, base64, a path in an object key, a poisoned <code>title</code>, look-alike letters and two keys spelled <code>description</code> and <code>Description</code>. Each is now caught, with a test.</p>
+      <p><strong>The tape</strong> shows the limit of a hash chain: rewriting every record after an edit passes <code>verify</code>. Only a copy of the last hash kept elsewhere, checked with <code>verify --head</code>, catches it.</p>
+    </div>
+  </div>
+  <slowly-plate project="CageMCP" mark="Selected 01" proof="Seatbelt denied a real ~/.ssh read on macOS 26.5.1" source="https://github.com/battlettt/cagemcp" rev="2026-12-24"></slowly-plate>
+</section>
+<noscript><p class="noscript">The cell needs JavaScript and WebAssembly to run the engine. The source and a recorded session are at github.com/battlettt/cagemcp.</p></noscript>
+</body>
+</html>
