@@ -74,7 +74,7 @@ These are not caught, and the page lets you prove it:
 - Instructions in tool results under the default policy: they pass with an ALERT in the trace.
 - Paths the server resolves itself, such as symlinks and globs. Only the kernel sandbox stops those.
 - The trace proves order and integrity, not truth: a hostile writer can reseal it unless the head is kept elsewhere.
-- The wasm is 4,748,997 bytes, so the first load is slow on a poor connection.
+- The wasm is 4,748,736 bytes, so the first load is slow on a poor connection.
 - The page was checked in Chromium on macOS only.
 
 ## Screenshots
