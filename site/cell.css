@@ -95,6 +95,11 @@ code, pre, textarea { font-family: var(--mono); }
 .first { height: 100svh; min-height: 640px; max-height: 1100px; display: flex; flex-direction: column; }
 .bar { padding: 14px 24px 6px; flex: none; }
 .caption { margin: 0; max-width: 84rem; font-size: 16px; line-height: 1.35; color: var(--ink-2); }
+.bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 2px 24px; }
+.byline { margin: 0; font-size: 13px; color: var(--ink-2); }
+.byline a { font: 400 18px/1.2 Georgia, "Times New Roman", serif; color: var(--ink); text-decoration: none; margin-right: 8px; }
+.byline a:hover { text-decoration: underline; }
+.byline em { color: var(--orange); }
 .caption strong { color: var(--ink); font-weight: 650; }
 
 /* ---------- the rig: first screen ---------- */

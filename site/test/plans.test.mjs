@@ -2,13 +2,13 @@
 // Usage: node site/test/plans.test.mjs   (after building site/engine/cell.wasm)
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const site = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 globalThis.window = globalThis;
 globalThis.atob ??= (s) => Buffer.from(s, 'base64').toString('binary');
-await import(path.join(site, 'engine/wasm_exec.js'));
-for (const f of ['referee.js', 'plans.js', 'game.js']) await import(path.join(site, f));
+await import(pathToFileURL(path.join(site, 'engine/wasm_exec.js')));
+for (const f of ['referee.js', 'plans.js', 'game.js']) await import(pathToFileURL(path.join(site, f)));
 
 const go = new globalThis.Go();
 let ready; const p = new Promise((r) => (ready = r));
