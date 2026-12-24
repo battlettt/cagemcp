@@ -1,6 +1,9 @@
-cagemcp
-evil-mcp
+# Built binaries at the repo root only. Unanchored names also matched
+# cmd/cagemcp/ and cmd/evil-mcp/, which kept the sources out of git.
+/cagemcp
+/evil-mcp
 *.jsonl
 *.html
+!site/**/*.html
 *.sb
 .DS_Store
