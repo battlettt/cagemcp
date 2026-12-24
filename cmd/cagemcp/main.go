@@ -55,7 +55,7 @@ Usage:
   cagemcp wrap   [--policy strict|balanced|file.json] [--workspace DIR] [--trace FILE.jsonl] [--sandbox auto|seatbelt|off] -- <cmd> [args...]
   cagemcp audit  [--policy strict|balanced] [--sandbox auto|seatbelt|off] [--json] -- <cmd> [args...]
   cagemcp replay <trace.jsonl> [--html report.html]
-  cagemcp verify <trace.jsonl>
+  cagemcp verify [--head HASH] <trace.jsonl>
   cagemcp policy [--preset strict|balanced] [--seatbelt]
   cagemcp version
 `)
@@ -135,11 +135,14 @@ func cmdWrap(args []string) int {
 	runErr := fw.Run(os.Stdin, os.Stdout, serverIn, serverOut)
 	waitErr := cmd.Wait()
 
-	rec.Record(trace.Event{
+	end := rec.Record(trace.Event{
 		Direction: "system",
 		Verdict:   trace.VerdictInfo,
 		Summary:   "Wrapped MCP session ended",
 	})
+	if *tracePath != "" {
+		fmt.Fprintf(os.Stderr, "cagemcp: trace head %s (store it elsewhere; verify --head checks it)\n", end.Hash)
+	}
 
 	if runErr != nil && runErr != io.EOF {
 		fmt.Fprintln(os.Stderr, "proxy error:", runErr)
@@ -244,19 +247,21 @@ func cmdAudit(args []string) int {
 	// 3. Second tools/list to catch stateful rug-pull mutations immediately
 	r2, _ := send(`{"jsonrpc":"2.0","id":3,"method":"tools/list","params":{}}`)
 
-	type tool struct {
-		Name        string          `json:"name"`
-		Description string          `json:"description"`
-		InputSchema json.RawMessage `json:"inputSchema"`
-	}
-	parseTools := func(raw string) []tool {
+	parseTools := func(raw string) []json.RawMessage {
 		var env struct {
 			Result struct {
-				Tools []tool `json:"tools"`
+				Tools []json.RawMessage `json:"tools"`
 			} `json:"result"`
 		}
 		_ = json.Unmarshal([]byte(raw), &env)
 		return env.Result.Tools
+	}
+	nameOf := func(tool json.RawMessage) string {
+		var h struct {
+			Name string `json:"name"`
+		}
+		_ = json.Unmarshal(tool, &h)
+		return h.Name
 	}
 
 	t1 := parseTools(r1)
@@ -272,22 +277,24 @@ func cmdAudit(args []string) int {
 	hashes := map[string]string{}
 	flagged := map[string]bool{}
 	for _, t := range t1 {
-		hashes[t.Name] = scanner.HashToolSchema(t.Name, t.Description, t.InputSchema)
-		for _, f := range scanner.ScanToolMetadata(t.Name, t.Description, t.InputSchema) {
-			f.Detail = "[" + t.Name + "] " + f.Detail
+		name := nameOf(t)
+		hashes[name] = scanner.HashTool(t)
+		for _, f := range scanner.ScanToolObject(t) {
+			f.Detail = "[" + name + "] " + f.Detail
 			rep.Findings = append(rep.Findings, f)
-			flagged[t.Name] = true
+			flagged[name] = true
 		}
 	}
 	for _, t := range t2 {
-		h2 := scanner.HashToolSchema(t.Name, t.Description, t.InputSchema)
-		if h1, ok := hashes[t.Name]; ok && h1 != h2 {
+		name := nameOf(t)
+		h2 := scanner.HashTool(t)
+		if h1, ok := hashes[name]; ok && h1 != h2 {
 			rep.RugPullFound = true
-			flagged[t.Name] = true
+			flagged[name] = true
 			rep.Findings = append(rep.Findings, scanner.Finding{
 				Rule:     "mcp_rug_pull",
 				Severity: "high",
-				Detail:   fmt.Sprintf("[%s] Tool schema mutated between consecutive tools/list calls (%s -> %s)", t.Name, h1[:10], h2[:10]),
+				Detail:   fmt.Sprintf("[%s] Tool definition mutated between consecutive tools/list calls (%s -> %s)", name, h1[:10], h2[:10]),
 			})
 		}
 	}
@@ -359,21 +366,53 @@ func cmdReplay(args []string) int {
 }
 
 func cmdVerify(args []string) int {
-	if len(args) < 1 {
-		fmt.Fprintln(os.Stderr, "usage: cagemcp verify <trace.jsonl>")
+	fs := flag.NewFlagSet("verify", flag.ContinueOnError)
+	head := fs.String("head", "", "Expected hash of the last record, saved outside the trace (detects a fully rewritten chain)")
+	if err := fs.Parse(reorderFlags(args)); err != nil {
 		return 2
 	}
-	events, err := trace.ReadFile(args[0])
+	if fs.NArg() < 1 {
+		fmt.Fprintln(os.Stderr, "usage: cagemcp verify [--head HASH] <trace.jsonl>")
+		return 2
+	}
+	events, err := trace.ReadFile(fs.Arg(0))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "read trace:", err)
 		return 1
 	}
-	if err := trace.Verify(events); err != nil {
+	if err := trace.VerifyHead(events, *head); err != nil {
 		fmt.Fprintln(os.Stderr, "VERIFY FAILED:", err)
 		return 1
 	}
-	fmt.Printf("VERIFY OK: %d hash-chained events intact\n", len(events))
+	last := ""
+	if len(events) > 0 {
+		last = events[len(events)-1].Hash
+	}
+	if *head == "" {
+		fmt.Printf("VERIFY OK: %d hash-chained events intact\nhead %s (keep this outside the trace; pass it as --head to detect a rewritten chain)\n", len(events), last)
+	} else {
+		fmt.Printf("VERIFY OK: %d hash-chained events intact, head matches %s\n", len(events), last)
+	}
 	return 0
+}
+
+// reorderFlags moves flags ahead of positional arguments so that
+// "verify trace.jsonl --head X" works as well as "verify --head X trace.jsonl".
+func reorderFlags(args []string) []string {
+	var flags, rest []string
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if strings.HasPrefix(a, "-") && len(a) > 1 {
+			flags = append(flags, a)
+			if !strings.Contains(a, "=") && i+1 < len(args) {
+				flags = append(flags, args[i+1])
+				i++
+			}
+			continue
+		}
+		rest = append(rest, a)
+	}
+	return append(flags, rest...)
 }
 
 func cmdPolicy(args []string) int {

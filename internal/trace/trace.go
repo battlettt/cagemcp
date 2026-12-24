@@ -163,6 +163,44 @@ func Verify(events []Event) error {
 	return nil
 }
 
+// VerifyHead runs Verify and, when head is not empty, also checks that the
+// last record's hash equals head. A hash chain alone cannot tell an edited
+// trace from one rebuilt from the edit onwards; a head hash kept somewhere the
+// writer cannot change can.
+func VerifyHead(events []Event, head string) error {
+	if err := Verify(events); err != nil {
+		return err
+	}
+	if head == "" {
+		return nil
+	}
+	if len(events) == 0 {
+		return fmt.Errorf("head mismatch: trace is empty, expected head %s", head)
+	}
+	last := events[len(events)-1]
+	if !strings.EqualFold(last.Hash, strings.TrimSpace(head)) {
+		return fmt.Errorf("head mismatch at seq %d: chain is self-consistent but ends at %s, expected %s", last.Seq, last.Hash, head)
+	}
+	return nil
+}
+
+// Reseal recomputes prev_hash and hash for every event from index from onwards,
+// exactly as the Recorder would have written them. It exists so tests and the
+// demo can show what an attacker who rewrites the tail of a trace achieves.
+func Reseal(events []Event, from int) []Event {
+	out := make([]Event, len(events))
+	copy(out, events)
+	prev := strings.Repeat("0", 64)
+	for i := range out {
+		if i >= from {
+			out[i].PrevHash = prev
+			out[i].Hash = computeHash(out[i])
+		}
+		prev = out[i].Hash
+	}
+	return out
+}
+
 // RenderHTML generates a standalone interactive HTML flight-recorder report.
 func RenderHTML(events []Event, chainErr error) string {
 	counts := map[Verdict]int{}

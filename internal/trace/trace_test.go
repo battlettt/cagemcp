@@ -55,3 +55,30 @@ func TestRecorderHashChainAndTamperDetection(t *testing.T) {
 		t.Fatal("expected Verify to reject deleted record")
 	}
 }
+
+func TestResealedChainPassesVerifyButFailsHeadCheck(t *testing.T) {
+	rec, _ := NewRecorder("")
+	for i := 0; i < 5; i++ {
+		rec.Record(Event{Direction: "client->server", Verdict: VerdictBlock, Summary: "blocked"})
+	}
+	events := rec.Events()
+	head := events[len(events)-1].Hash
+
+	edited := append([]Event(nil), events...)
+	edited[2].Verdict = VerdictAllow
+	edited[2].Summary = "allowed"
+	if err := Verify(edited); err == nil || !strings.Contains(err.Error(), "seq 3") {
+		t.Fatalf("expected tamper error at seq 3, got %v", err)
+	}
+
+	resealed := Reseal(edited, 2)
+	if err := Verify(resealed); err != nil {
+		t.Fatalf("a fully resealed tail is self-consistent; Verify cannot see it: %v", err)
+	}
+	if err := VerifyHead(resealed, head); err == nil || !strings.Contains(err.Error(), "head mismatch") {
+		t.Fatalf("expected head mismatch, got %v", err)
+	}
+	if err := VerifyHead(events, head); err != nil {
+		t.Fatalf("original trace should match its head: %v", err)
+	}
+}
